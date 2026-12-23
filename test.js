@@ -1,0 +1,13 @@
+const fs=require('fs'),test=require('node:test'),assert=require('assert');
+const src=fs.readFileSync(__dirname+'/index.html','utf8').match(/<script id="logic">([\s\S]*?)<\/script>/)[1];
+const G=new Function(src+';return{newGame,go,press,tick,ending,CFG}')();
+const run=(s,ms)=>{for(let i=0;i<ms;i+=50)G.tick(s,50)};
+const at=p=>{const s=G.newGame();G.go(s,p);return s};
+test('war menang',()=>{const s=at('war');for(let i=0;i<13;i++)G.press(s,'a');assert.equal(s.phase,'tap')});
+test('war kalah lanjut ke bus berikutnya',()=>{const s=at('war');run(s,4000);assert.deepEqual([s.phase,s.bus,s.patience],['wait',2,2]);run(s,3000);assert.equal(s.phase,'war')});
+test('tap berhasil vs gagal',()=>{const a=at('tap'),b=at('tap');run(a,600);a.needle=50;G.press(a,'a');run(b,600);b.needle=5;G.press(b,'a');assert.equal(a.phase,'seat');assert.deepEqual([b.phase,b.patience],['tap',2])});
+test('dua pilihan kursi beda hasil',()=>{const t=['a','b'].map(k=>{const s=at('seat');run(s,600);G.press(s,k);return G.ending(s).title});assert.notEqual(t[0],t[1])});
+test('sabar habis = ending nyerah',()=>{const s=at('war');for(let i=0;i<3;i++){run(s,4000);if(s.phase==='wait')run(s,3000)}assert.equal(s.phase,'result');assert.match(G.ending(s).title,/Nyerah/)});
+test('main lagi reset',()=>{const s=at('result');Object.assign(s,{patience:0,bus:4,seat:'give'});run(s,600);G.press(s,'a');assert.deepEqual([s.phase,s.patience,s.bus,s.seat],['wait',3,1,null])});
+test('spam tidak melewati tap dan kursi',()=>{const s=at('war');for(let i=0;i<50;i++)G.press(s,'a');assert.deepEqual([s.phase,s.patience],['tap',3])});
+test('pindah app tidak loncat',()=>{const s=at('war');G.tick(s,60000);assert.deepEqual([s.phase,s.t],['war',50])});

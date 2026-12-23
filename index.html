@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>TJ-an</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#14213d;color:#fff;font-family:system-ui,sans-serif;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+main{max-width:420px;margin:0 auto;min-height:100%;min-height:100dvh;display:flex;flex-direction:column;padding:16px;gap:12px;text-align:center}
+#hud{font-size:14px;display:flex;justify-content:space-between}
+#scene{flex:1;display:flex;flex-direction:column;justify-content:center;gap:16px}
+#art{font-size:56px;line-height:1.3}
+h1{font-size:24px}
+p{line-height:1.45;color:#dbe4ff}
+#meter{height:24px;background:#0b132b;border-radius:12px;position:relative;overflow:hidden}
+#fill{position:absolute;inset:0 auto 0 0;background:#4ade80}
+#zone{position:absolute;top:0;bottom:0;background:#4ade80}
+#needle{position:absolute;top:0;bottom:0;width:6px;margin-left:-3px;background:#fff}
+button{font:700 20px system-ui,sans-serif;padding:20px;border:0;border-radius:16px;background:#fca311;color:#14213d;width:100%}
+button.alt{background:#e5e5e5}
+button:active{transform:scale(.97)}
+button:disabled{opacity:.4}
+#actions{display:flex;flex-direction:column;gap:10px;padding-bottom:env(safe-area-inset-bottom)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<div id="hud"><span id="patience"></span><span id="bus"></span></div>
+<div id="scene">
+<div id="art"></div>
+<h1 id="title"></h1>
+<p id="text"></p>
+<div id="meter"><div id="fill"></div><div id="zone"></div><div id="needle"></div></div>
+</div>
+<div id="actions"><button id="a"></button><button id="b" class="alt"></button></div>
+</main>
+<script id="logic">
+const CFG={waitMs:3000,doorMs:4000,perPress:8,drainPerSec:14,zone:[40,62],needlePerSec:85,lockMs:500};
+function newGame(){return{phase:'start',t:0,patience:3,bus:1,power:0,needle:0,dir:1,msg:'',seat:null}}
+function go(s,phase,msg){s.phase=phase;s.t=0;s.msg=msg||'';if(phase==='war')s.power=0;if(phase==='tap'){s.needle=0;s.dir=1}}
+function hurt(s){s.patience--;if(s.patience<=0){go(s,'result');return true}return false}
+function tick(s,ms){
+  ms=Math.min(ms,50); // pindah app = game diam, bukan loncat
+  s.t+=ms;
+  if(s.phase==='wait'&&s.t>=CFG.waitMs)go(s,'war');
+  else if(s.phase==='war'){
+    s.power=Math.max(0,s.power-CFG.drainPerSec*ms/1000);
+    if(s.t>=CFG.doorMs){s.bus++;if(!hurt(s))go(s,'wait','Pintunya nutup di depan muka. Tunggu bus berikutnya.')}
+  }else if(s.phase==='tap'){
+    s.needle+=s.dir*CFG.needlePerSec*ms/1000;
+    if(s.needle>=100){s.needle=100;s.dir=-1}else if(s.needle<=0){s.needle=0;s.dir=1}
+  }
+}
+function press(s,which){
+  if(s.phase==='start'){go(s,'wait');return}
+  if(s.phase==='war'){s.power+=CFG.perPress;if(s.power>=100)go(s,'tap','Masuk! Sekarang tap kartunya.');return}
+  if(s.t<CFG.lockMs)return; // biar sisa spam nggak kepencet
+  if(s.phase==='tap'){
+    if(s.needle>=CFG.zone[0]&&s.needle<=CFG.zone[1])go(s,'seat','TIT! Saldo kepotong. Kamu dapet kursi.');
+    else if(!hurt(s))go(s,'tap','TET TOT. Antrean di belakang mulai berdecak.');
+  }else if(s.phase==='seat'){s.seat=which==='a'?'give':'sleep';go(s,'result')}
+  else if(s.phase==='result'){Object.assign(s,newGame());go(s,'wait')}
+}
+function ending(s){
+  if(s.patience<=0)return{art:'🛵',title:'Nyerah. Pesen ojol.',text:'Kesabaran habis. Tarifnya lagi naik, lagi.'};
+  if(s.seat==='give')return{art:'🧓✨🦵',title:'Pahlawan Koridor',text:'Si Ibu doain kamu enteng jodoh. Kakimu pegel sampe tujuan.'};
+  return{art:'😴👀',title:'Aktor Terbaik',text:'Kamu merem 9 halte. Semua orang tau kamu nggak tidur.'};
+}
+</script>
+<script>
+const $=id=>document.getElementById(id);
+const s=newGame();
+function view(){
+  if(s.phase==='start')return{art:'🚏🚌',title:'TJ-an',text:'Kamu cuma mau sampe tujuan. Itu aja. (Game parodi, bukan produk resmi Transjakarta.)',a:'Naik'};
+  if(s.phase==='wait')return{art:'🧍🧍‍♀️🧍⏳',title:'Nunggu bus…',text:s.msg||'“2 menit lagi,” kata papan jadwal. Dari tadi.'};
+  if(s.phase==='war')return{art:'🚌🚪🏃💨',title:'Pintu kebuka!',text:'Pencet SEROBOT berkali-kali sampe bar penuh!',a:'SEROBOT!',meter:'war'};
+  if(s.phase==='tap')return{art:'💳📟',title:'Tap kartu',text:(s.msg?s.msg+' ':'')+'Pencet pas garis putih di area hijau.',a:'TAP',meter:'tap'};
+  if(s.phase==='seat')return{art:'🧓🛍️👉💺',title:'Ibu sepuh berdiri di depanmu',text:s.msg+' Sekarang dia natap kamu.',a:'Kasih kursi',b:'Pura-pura tidur'};
+  return{...ending(s),a:'Main lagi'};
+}
+let shown='';
+function render(){
+  const v=view(),key=s.phase+'|'+s.msg+'|'+s.bus+'|'+s.patience;
+  if(key!==shown){
+    shown=key;
+    $('art').textContent=v.art;$('title').textContent=v.title;$('text').textContent=v.text;
+    for(const k of['a','b']){$(k).hidden=!v[k];$(k).textContent=v[k]||''}
+    $('meter').hidden=!v.meter;
+    $('fill').hidden=v.meter!=='war';$('zone').hidden=$('needle').hidden=v.meter!=='tap';
+    $('zone').style.left=CFG.zone[0]+'%';$('zone').style.width=CFG.zone[1]-CFG.zone[0]+'%';
+    $('patience').textContent=s.phase==='start'?'':'Sabar '+'❤️'.repeat(s.patience)+'🖤'.repeat(3-s.patience);
+    $('bus').textContent=s.phase==='start'?'':'Bus ke-'+s.bus;
+  }
+  if(v.meter==='war')$('fill').style.width=Math.min(100,s.power)+'%';
+  if(v.meter==='tap')$('needle').style.left=s.needle+'%';
+}
+for(const k of['a','b'])$(k).addEventListener('pointerdown',e=>{e.preventDefault();press(s,k);render()});
+// keyboard / screen reader
+for(const k of['a','b'])$(k).addEventListener('click',e=>{if(e.detail===0){press(s,k);render()}});
+let last=performance.now();
+requestAnimationFrame(function loop(now){tick(s,now-last);last=now;render();requestAnimationFrame(loop)});
+</script>
+</body>
+</html>

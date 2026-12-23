@@ -1,0 +1,8 @@
+# TJ-an
+
+Game parodi jadi penumpang: nunggu, war pintu, tap kartu, dilema kursi.
+Bukan produk resmi Transjakarta.
+
+- Main: buka `index.html` di browser.
+- Test logika: `node --test test.js`
+- Test browser (butuh Playwright untuk Python): `python3 e2e.py`
