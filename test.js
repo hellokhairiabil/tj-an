@@ -1,5 +1,5 @@
 const fs=require('fs'),test=require('node:test'),assert=require('assert');
-const src=fs.readFileSync(__dirname+'/index.html','utf8').match(/<script id="logic">([\s\S]*?)<\/script>/)[1];
+const src=fs.readFileSync(__dirname+'/public/index.html','utf8').match(/<script id="logic">([\s\S]*?)<\/script>/)[1];
 const G=new Function(src+';return{newGame,go,press,tick,ending,CFG}')();
 const run=(s,ms)=>{for(let i=0;i<ms;i+=50)G.tick(s,50)};
 const at=p=>{const s=G.newGame();G.go(s,p);return s};
