@@ -1,5 +1,7 @@
 # TJ-an
 
+Versi: 0.1.0
+
 Game parodi jadi penumpang: nunggu, war pintu, tap kartu, dilema kursi.
 Bukan produk resmi Transjakarta.
 
