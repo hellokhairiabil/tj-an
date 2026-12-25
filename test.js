@@ -1,6 +1,6 @@
 const fs=require('fs'),test=require('node:test'),assert=require('assert');
 const src=fs.readFileSync(__dirname+'/public/index.html','utf8').match(/<script id="logic">([\s\S]*?)<\/script>/)[1];
-const G=new Function(src+';return{newGame,go,tick,press,aim,holdStart,holdEnd,holdCancel,slip,choose,pilih,topUp,punya,pola,silau,sinyal,dilirik,ending,nextStop,CFG,bukaKantong,bawa,isiSaldo,hias,bacaKantong,tulisKantong,mudah,DOMPET}')();
+const G=new Function(src+';return{VERSI,newGame,go,tick,press,aim,holdStart,holdEnd,holdCancel,slip,choose,pilih,topUp,punya,pola,silau,sinyal,dilirik,ending,nextStop,RUTE,MENIT,ARUS,nama,ujung,ngebut,menit,arus,CFG,bukaKantong,bawa,isiSaldo,hias,bacaKantong,tulisKantong,mudah,DOMPET}')();
 const C=G.CFG;
 
 // acak yang bisa diulang, biar test yang gagal bisa dicari sebabnya
@@ -25,6 +25,9 @@ const bagus=t=>G.sinyal(t)>=3;
 const bayar=(s,alat='kartu')=>{G.pilih(s,alat);if(alat==='hp')pas(s,bagus,true);if(alat==='qr')pas(s,G.silau,false);G.holdStart(s);until(s,s=>!s.holding);return s};
 
 /* ---------- nunggu ---------- */
+test('nomor versi di halaman sama dengan di README',()=>{
+  assert.match(G.VERSI,/^\d+\.\d+\.\d+$/);assert.ok(fs.readFileSync(__dirname+'/README.md','utf8').includes(`\nVersi: ${G.VERSI}\n`));
+});
 test('mulai: langsung nunggu, busnya nongol dari jauh',()=>{
   const s=G.newGame();G.press(s);
   assert.equal(s.phase,'wait');assert.ok(s.wave.length>=1);
@@ -95,20 +98,33 @@ test('orang lain masuk dan ngabisin tempat, nggak pernah minus',()=>{
   while(s.phase==='war'){G.tick(s,10);if(rooms.at(-1)!==s.wave[0].room)rooms.push(s.wave[0].room)}
   assert.deepEqual(rooms,[4,3,2,1,0]);assert.equal(s.ev.filter(e=>e==='npc').length,4);
 });
-test('tempat abis: pintu nutup, sabar turun, langsung nunggu bus berikutnya',()=>{
-  const s=halte(3,['6D','padat']);G.aim(s,0);sampe(s);until(s,s=>s.phase!=='war');
-  assert.deepEqual([s.phase,s.note,s.patience],['shut','full',2]);
-  run(s,C.beat.shut[1]);assert.deepEqual([s.phase,s.bus,s.patience],['wait',2,2]);
+test('tempat abis: pintunya masih kebuka, ngetuk terus pun nggak masuk, baru ditutup',()=>{
+  for(const perDetik of[0,12]){
+    const s=halte(3,['6D','padat']);G.aim(s,0);sampe(s);until(s,s=>!s.wave[0].room);const mulai=s.openT;
+    assert.deepEqual([s.phase,s.wave[0].shut,s.patience],['war',false,2],'sabarnya kurang pas penuh, tapi pintunya belum nutup');
+    s.ev.length=0;let maks=0,lama=0;
+    for(let n=0;s.phase==='war';lama+=10){if(perDetik&&lama>=n*1000/perDetik){n++;G.press(s)}G.tick(s,10);maks=Math.max(maks,s.power)}
+    assert.ok(Math.abs(lama-C.penuhMs)<=20,lama);assert.ok(maks<100);assert.deepEqual([s.phase,s.note,s.patience,s.on],['shut','full',2,null]);
+    assert.equal(s.ev.includes('mentok'),perDetik>0);assert.ok(!s.ev.includes('shove'));
+    run(s,C.beat.shut[1]);assert.deepEqual([s.phase,s.bus,s.patience],['wait',2,2]);
+  }
 });
-test('masih muat tapi kelamaan: pintu jeblak di depan muka',()=>{
-  const s=halte(3,['6D','lega']);G.aim(s,0);sampe(s);until(s,s=>s.phase!=='war');
-  assert.deepEqual([s.phase,s.note,s.patience],['shut','',2]);assert.ok(s.wave[0].room>0);
+test('udah penuh terus nggak jadi: sabarnya tetep kurang satu, nggak dobel',()=>{
+  const s=halte(3,['6D','padat']);G.aim(s,0);sampe(s);until(s,s=>!s.wave[0].room);run(s,300);G.aim(s,null);assert.equal(s.phase,'pass');
+  G.aim(s,0);assert.equal(s.phase,'pass','bus yang udah penuh nggak bisa disusul');until(s,s=>s.phase==='wait');assert.equal(s.patience,2);
 });
-test('pintu bunyi dulu, terus jeblak, dan lamanya beda-beda',()=>{
+test('supirnya nungguin selama kamu masih ngetuk',()=>{
+  const s=halte(3,['6D','lega']);G.aim(s,0);sampe(s);
+  for(let i=0;i<20;i++){G.press(s);run(s,1000);assert.deepEqual([s.phase,s.wave[0].shut],['war',false],'detik ke-'+i)}
+  // berhenti ngetuk: bunyi, terus ditutup. ngetuk lagi pas bunyi, supirnya nungguin lagi
+  G.press(s);s.ev.length=0;run(s,C.sepiMs-200);assert.ok(s.ev.includes('warn')&&!s.wave[0].shut);G.press(s);run(s,C.sepiMs-C.warnMs-50);assert.deepEqual([s.phase,s.wave[0].warned],['war',false]);
+  until(s,s=>s.phase!=='war');assert.deepEqual([s.phase,s.note,s.patience],['shut','',2]);assert.ok(s.wave[0].room>0);
+});
+test('pintu nggak pernah ditutup selama masih muat dan masih ada yang antre, dan selalu bunyi dulu',()=>{
   const lama=new Set();
-  for(let seed=0;seed<40;seed++){
-    const s=G.newGame(2,seeded(seed));G.go(s,'wait');sampe(s);s.ev.length=0;let warn=0,slam=0;
-    for(let t=0;s.phase==='pass';t+=10){G.tick(s,10);if(s.ev.includes('warn')&&!warn)warn=t;if(s.ev.includes('slam')&&!slam)slam=t}
+  for(let seed=0;seed<60;seed++){
+    const s=G.newGame(2+seed%3,seeded(seed));G.go(s,'wait');sampe(s);s.ev.length=0;let warn=0,slam=0;
+    for(let t=0;s.phase==='pass';t+=10){G.tick(s,10);if(s.ev.includes('warn')&&!warn)warn=t;if(s.ev.includes('slam')&&!slam)slam=t;for(const b of s.wave)if(b.shut)assert.ok(!b.room||!b.line,'masih ada yang mau naik')}
     assert.ok(Math.abs(slam-warn-C.warnMs)<=20,`${warn} ${slam}`);lama.add(Math.round(slam/100));
   }
   assert.ok(lama.size>=6,'nutupnya ketebak');
@@ -267,37 +283,131 @@ test('desak-desakan: pilihannya baru bisa habis pintunya kebuka',()=>{
   for(const what of['mundur','diem']){
     const s=naik();G.go(s,'desak');G.choose(s,what);run(s,C.pintuMs-20);G.choose(s,what);assert.equal(s.phase,'desak');
     run(s,20);G.choose(s,what);assert.deepEqual([s.phase,s.desak,s.seat],['settle',what,null]);
-    run(s,C.beat.settle[1]);assert.equal(s.phase,'result');
+    run(s,C.beat.settle[1]);assert.equal(s.phase,'lewat');until(s,s=>s.phase==='result');
   }
 });
 test('5F: turun di Sawo Kecik Raya atau ikut muter, muter makan sabar',()=>{
   const sampeTurun=(what,extra)=>{
-    const s=naik('5F','lega',extra);G.go(s,'seat');run(s,C.lockMs);G.choose(s,'give');run(s,C.beat.settle[1]);assert.equal(s.phase,'turun');
-    run(s,C.pintuMs);G.choose(s,what);assert.equal(s.phase,'pamit');run(s,C.beat.pamit[1]);assert.equal(s.phase,'result');return s};
+    const s=naik('5F','lega',extra);G.go(s,'seat');run(s,C.lockMs);G.choose(s,'give');until(s,s=>s.phase==='turun');
+    run(s,C.pintuMs);G.choose(s,what);assert.equal(s.phase,'pamit');until(s,s=>s.phase==='result');return s};
   const jalan=sampeTurun('jalan'),muter=sampeTurun('muter');
   assert.deepEqual([jalan.patience,muter.patience],[3,2]);assert.notEqual(G.ending(jalan).title,G.ending(muter).title);
   assert.match(G.ending(sampeTurun('muter',{patience:1})).title,/Nyerah/);
 });
-test('6K: nggak ada pilihan, sadarnya di Plaza Festival',()=>{
-  const s=naik('6K','lega');G.go(s,'seat');run(s,C.lockMs);G.choose(s,'sleep');run(s,C.beat.settle[1]);
-  assert.equal(s.phase,'sadar');assert.equal(G.nextStop(s),'Plaza Festival');run(s,C.beat.sadar[1]);
-  assert.equal(s.phase,'result');assert.match(G.ending(s).title,/Salah Bus/);
+const giliran=s=>until(s,s=>s.phase!=='tapout'||s.t>=s.jeda),tapout=s=>{giliran(s);G.holdStart(s);until(s,s=>s.phase!=='tapout')};
+const mauTurun=(code,extra)=>{const s=naik(code,'lega',{paid:true,bayar:'kartu',seat:'give',...extra});if(code==='5F'){G.go(s,'turun');run(s,C.pintuMs);G.choose(s,'jalan')}else{G.go(s,'sadar');until(s,s=>s.phase!=='sadar')}return s};
+test('turun = tap out dulu: nunggu giliran, tahan sampai bunyi, baru keluar pintu',()=>{
+  for(const code of['5F','6K']){
+    const s=mauTurun(code);assert.equal(s.phase,'tapout');
+    if(s.jeda){G.holdStart(s);assert.equal(s.holding,false,'masih ada yang antre di depan')}
+    giliran(s);G.holdStart(s);run(s,C.graceMs+200);G.holdEnd(s);assert.deepEqual([s.phase,s.note,s.isi,s.patience],['tapout','short',0,3],'kecepetan: ulang, nggak dihukum');
+    s.ev.length=0;G.holdStart(s);run(s,C.tapoutMs-20);assert.equal(s.phase,'tapout');run(s,20);assert.deepEqual([s.phase,s.turun,s.patience],['pamit','jalan',3]);assert.ok(s.ev.includes('keluar'));
+    until(s,s=>s.phase==='result');assert.equal(G.ending(s).title,code==='5F'?'Anak Trotoar':'Salah Bus');
+  }
 });
-test('nama halte di pengumuman ngikut bus yang dinaikin',()=>{
-  const stops=code=>['tap','desak','seat','turun'].map(f=>G.nextStop(at(f,{on:{code}})));
-  // habis Ambassador ketiganya sejalan, baru pisah belakangan
-  assert.deepEqual(stops('6D'),['Kuningan 18','Kuningan 18','Kota Kasablanka','Stasiun Tebet']);
-  assert.deepEqual(stops('5F'),['Kuningan 18','Kuningan 18','Telkom Tebet','Sawo Kecik Raya']);
-  assert.deepEqual(stops('6K'),['Kuningan 18','Kuningan 18','UPT LLHD 2','Plaza Festival']);
+test('milih turun secepet apa pun, yang antre duluan tetep selesai dulu',()=>{
+  const s=mauTurun('5F'),{dateng,tap,antre}=C.tertib;assert.ok(C.pintuMs+s.jeda>=dateng+tap+antre*(G.arus(s)[0]-1)+200);assert.ok(s.jeda<1500,'nunggunya kelamaan');
+  const b=naik('5F','lega',{paid:true,bayar:'kartu'});G.go(b,'turun');run(b,5000);G.choose(b,'jalan');assert.deepEqual([b.phase,b.jeda],['tapout',0]);
+});
+test('yang nyelonong nggak tap in, jadi turunnya nggak tap out',()=>{
+  for(const code of['5F','6K']){const s=mauTurun(code,{paid:false,bayar:null});assert.deepEqual([s.phase,s.turun],['pamit','jalan']);until(s,s=>s.phase==='result');assert.equal(s.patience,3)}
+});
+test('udah giliranmu tapi 5 detik nggak tap: pintunya nutup, kamu kebawa muter. lagi nempel nggak ditutup',()=>{
+  const s=mauTurun('5F');giliran(s);run(s,C.mikir.tapout[0]-20);assert.equal(s.phase,'tapout');run(s,40);assert.deepEqual([s.phase,s.turun,s.patience],['pamit','muter',2]);assert.deepEqual(catat(s,'result'),MUTER);
+  const b=mauTurun('5F');giliran(b);run(b,C.mikir.tapout[0]-200);G.holdStart(b);run(b,C.tapoutMs);assert.deepEqual([b.phase,b.turun],['pamit','jalan']);
+  const k=mauTurun('6K');run(k,60000);assert.equal(k.phase,'tapout','salah bus: supirnya nungguin');tapout(k);assert.equal(k.phase,'pamit');
+});
+test('6K: nggak ada pilihan, sadarnya di Plaza Festival',()=>{
+  const s=naik('6K','lega');G.go(s,'seat');run(s,C.lockMs);G.choose(s,'sleep');until(s,s=>s.phase==='sadar');
+  assert.equal(G.nextStop(s),'Plaza Festival');until(s,s=>{assert.equal(G.nextStop(s),'Plaza Festival');return s.phase==='result'});
+ assert.match(G.ending(s).title,/Salah Bus/);
+});
+
+/* ---------- perjalanan: posisi bus dihitung dari halte, bukan dari waktu ---------- */
+const AWAL=['Kuningan 18','UPT LLHD 2'];
+const DAFTAR={ // [halte sebelum kamu harus mutusin, tempat mutusin, fasenya]
+  '6D':[[...AWAL,'Puri Casablanca','Kota Kasablanka','Telkom Tebet','Sawo Kecik Raya'],'Stasiun Tebet','result'],
+  '5F':[[...AWAL,'Puri Casablanca','Kota Kasablanka','Casablanca','Telkom Tebet'],'Sawo Kecik Raya','turun'], // Kota Kasablanka dan Casablanca itu dua halte
+  '6K':[AWAL,'Plaza Festival','sadar'],
+};
+const MUTER=['Kp. Melayu Kecil','Flyover Kp. Melayu','Kp. Melayu Besar'];
+const posisi=s=>s.di+s.maju;
+// jalanin sampai fasenya ganti ke salah satu yang dituju, catat halte yang disinggahin. posisinya nggak boleh mundur
+const catat=(s,...tuju)=>{
+  const singgah=[];let p=posisi(s);s.ev.length=0;
+  until(s,s=>{for(const e of s.ev.splice(0))if(e==='stop')singgah.push(G.nextStop(s));assert.ok(posisi(s)>=p-1e-9||tuju.includes(s.phase),`mundur di ${s.phase}: ${p} ke ${posisi(s)}`);p=posisi(s);return tuju.includes(s.phase)});
+  return singgah;
+};
+const duduk=(code,extra)=>{const s=naik(code,'lega',{paid:true,bayar:'kartu',...extra});G.go(s,'seat');return s};
+const berdiri=code=>{const s=naik(code,'padat',{paid:true,bayar:'kartu'});G.go(s,'desak');run(s,C.pintuMs);G.choose(s,'mundur');return s};
+test('tiap bus punya haltenya sendiri: berhenti di semuanya, urut, pas duduk maupun berdiri',()=>{
+  for(const[code,[halte,akhir,fase]]of Object.entries(DAFTAR)){
+    const a=duduk(code);assert.equal(G.nextStop(a),'Kuningan 18');assert.deepEqual(catat(a,fase),halte,code+' duduk');assert.equal(G.nextStop(a),akhir);
+    const b=berdiri(code);assert.deepEqual(catat(b,fase),halte.slice(1),code+' berdiri');assert.equal(G.nextStop(b),akhir);
+  }
+});
+test('5F ikut muter: lewat Kampung Melayu dulu, baru Stasiun Tebet. turun: nggak ke mana-mana lagi',()=>{
+  for(const mulai of[duduk,berdiri]){
+    const s=mulai('5F');catat(s,'turun');run(s,C.pintuMs);G.choose(s,'muter');assert.deepEqual(catat(s,'result'),MUTER);assert.equal(G.nextStop(s),'Stasiun Tebet');
+    const j=mulai('5F');catat(j,'turun');run(j,C.pintuMs);G.choose(j,'jalan');tapout(j);assert.deepEqual(catat(j,'result'),[]);assert.equal(G.nextStop(j),'Sawo Kecik Raya');
+  }
+});
+test('selama belum dipilih, busnya nggak pernah nyelonong ngelewatin halte tujuan',()=>{
+  for(const[code,[halte,,fase]]of Object.entries(DAFTAR)){
+    const s=duduk(code);let lama=0;
+    while(s.phase==='seat'){G.tick(s,10);lama+=10;assert.ok(posisi(s)<=halte.length+1)}
+    assert.equal(s.phase,fase);assert.equal(s.di,halte.length+1);
+    assert.ok(lama>halte.length*4000&&lama<60000,`${code}: ${lama} ms`); // cukup lama buat mikir, tapi nggak sampai ngantuk
+  }
+  // urusan bayar selama apa pun, busnya belum nyampe halte pertama
+  const t=naik('6D','padat');run(t,60000);assert.deepEqual([t.phase,t.di,G.nextStop(t)],['tap',0,'Kuningan 18']);
+});
+test('ibunya didiemin sampai tujuan: tetep nyampe, sabar utuh, struknya sendiri',()=>{
+  const judul=[true,false].map(paid=>{const s=duduk('6D',{paid});until(s,s=>s.phase==='result');assert.deepEqual([s.seat,s.patience],['cuek',3]);return G.ending(s).title});
+  assert.equal(new Set(judul).size,2);
+  for(const[code,fase]of[['5F','turun'],['6K','sadar']]){const s=duduk(code);until(s,s=>s.phase===fase);assert.equal(s.seat,'cuek')}
+});
+test('milih kapan pun di tengah jalan: sisa haltenya tetep dilewatin semua',()=>{
+  for(const[code,[halte,,fase]]of Object.entries(DAFTAR))for(const what of['give','sleep'])for(let ms=C.lockMs;ms<44000;ms+=1700){
+    const s=duduk(code),singgah=[];
+    for(let i=0;i<ms&&s.phase==='seat';i+=10){G.tick(s,10);for(const e of s.ev.splice(0))if(e==='stop')singgah.push(G.nextStop(s))}
+    if(s.phase!=='seat')break;
+    G.choose(s,what);assert.equal(s.phase,'settle');assert.deepEqual([...singgah,...catat(s,fase)],halte,`${code} ${what} ${ms}`);
+  }
+});
+test('lama jalan antar halte ngikut menit di Google Maps: menit + 1 = detik',()=>{
+  for(const code in G.RUTE)assert.equal(G.MENIT[code].length,G.RUTE[code].length-1,code);
+  // [menit ke halte berikutnya, lama jalannya di game]
+  const ukur=mulai=>code=>{const s=mulai(code),hasil=[];s.ev.length=0;let ms=0,m=0;until(s,s=>{ms+=10;for(const e of s.ev.splice(0)){if(e==='gas'){ms=0;m=G.menit(s)}if(e==='stop'&&m)hasil.push([m,ms])}return['turun','sadar','result'].includes(s.phase)});return hasil};
+  for(const mulai of[duduk,berdiri])for(const code of['5F','6D'])for(const[m,ms]of ukur(mulai)(code))assert.ok(Math.abs(ms-(m+1)*1000)<=30,`${code}: ${m} menit jadi ${ms} ms`);
+  assert.deepEqual(ukur(berdiri)('6D').map(x=>x[0]),[2,3,5,2]);
+});
+test('pas berdiri: tiap halte minimal dua orang yang turun dan yang naik, dan berhentinya cukup lama buat antre tap out dan tap in',()=>{
+  for(const code in G.RUTE)for(let i=1;i<G.RUTE[code].length;i++){const[turun,naik]=G.arus({on:{code},di:i});assert.ok(turun>=2&&turun<=3&&naik>=2&&naik<=3,`${code} ${i}`)}
+  for(const h in G.ARUS)assert.ok(Object.values(G.RUTE).some(r=>r.includes(h)),h);
+  const s=berdiri('6D');s.ev.length=0;
+  until(s,s=>{for(const e of s.ev.splice(0))if(e==='stop'){const[turun,naik]=G.arus(s),{tap,antre,keluar,masuk,tutup}=C.tertib;assert.equal(s.henti,tap+antre*(turun-1)+keluar+antre*(naik-1)+masuk+tutup);assert.ok(s.henti>=3000&&s.henti<=5000,s.henti)}return s.phase==='result'});
+});
+test('cepetin: haltenya tetep lengkap, waktunya jauh lebih pendek, dan cuma pas lagi lewat',()=>{
+  const waktu=cepet=>{const s=berdiri('6D');G.ngebut(s);assert.equal(s.cepet,false);until(s,s=>s.phase==='lewat');run(s,C.lockMs);if(cepet)G.ngebut(s);let ms=0;const n=[];until(s,s=>{ms+=10;for(const e of s.ev.splice(0))if(e==='stop')n.push(G.nextStop(s));return s.phase==='result'});assert.equal(s.cepet,false);return[ms,n.length]};
+  const[biasa,a]=waktu(false),[cepet,b]=waktu(true);assert.deepEqual([a,b],[5,5]);assert.ok(cepet<biasa/3,`${cepet} vs ${biasa}`);assert.ok(biasa>25000&&biasa<45000,`${biasa}`); // sebelumnya 11 detik, kata Abil kecepetan
+});
+test('kelamaan mikir di pintu: pintunya nutup sendiri, busnya jalan',()=>{
+  const a=naik('6D','padat',{paid:true});G.go(a,'desak');run(a,C.mikir.desak[0]-20);assert.equal(a.phase,'desak');run(a,40);assert.deepEqual([a.phase,a.desak],['settle','diem']);
+  const b=naik('5F','lega',{paid:true,seat:'give'});G.go(b,'turun');run(b,C.mikir.turun[0]-20);assert.equal(b.phase,'turun');run(b,40);assert.deepEqual([b.phase,b.turun,b.patience],['pamit','muter',2]);
+});
+test('papan halte nyebut bus yang emang berhenti di situ',()=>{
+  const bus=h=>Object.keys(G.RUTE).filter(c=>G.RUTE[c].map(G.nama).includes(h)).join();
+  assert.deepEqual(['Kuningan 18','UPT LLHD 2','Puri Casablanca','Kota Kasablanka','Casablanca','Sawo Kecik Raya','Kp. Melayu Besar','Stasiun Tebet','Plaza Festival'].map(bus),['5F,6D,6K','5F,6D,6K','5F,6D','5F,6D','5F','5F,6D','5F','5F,6D','6K']);
 });
 
 /* ---------- akhir cerita ---------- */
 test('tiap jalan cerita punya akhir sendiri',()=>{
   const E=x=>G.ending({patience:3,on:{code:'6D'},paid:true,ketauan:0,seat:null,desak:null,turun:null,...x}).title,t=[];
-  for(const paid of[true,false])for(const x of[{seat:'give'},{seat:'sleep'},{desak:'mundur'},{desak:'diem'}])t.push(E({paid,...x}));
+  for(const paid of[true,false])for(const x of[{seat:'give'},{seat:'sleep'},{seat:'cuek'},{desak:'mundur'},{desak:'diem'}])t.push(E({paid,...x}));
   t.push(E({ketauan:1,seat:'give'}),E({ketauan:1,paid:false,desak:'diem'})); // ketauan terus bayar, ketauan terus nekat
   t.push(E({on:{code:'5F'},turun:'jalan'}),E({on:{code:'5F'},turun:'muter'}),E({on:{code:'6K'}}),E({patience:0}));
-  assert.equal(new Set(t).size,14,t.join(', '));
+  assert.equal(new Set(t).size,16,t.join(', '));
 });
 test('sabar abis = nyerah, dari pintu maupun dari bayar',()=>{
   const a=halte(3,['6D','padat']);a.patience=1;G.aim(a,0);sampe(a);until(a,s=>s.phase==='shut');run(a,C.beat.shut[1]);
@@ -306,7 +416,7 @@ test('sabar abis = nyerah, dari pintu maupun dari bayar',()=>{
 });
 test('main lagi mulai dari nol, tapi rondenya nambah dan saldonya kebawa',()=>{
   const s=bayar(naik());run(s,C.beat.paid[1]+C.pintuMs);G.choose(s,'mundur');until(s,s=>s.phase==='result');run(s,C.lockMs);G.press(s);
-  assert.deepEqual([s.phase,s.patience,s.bus,s.seat,s.desak,s.turun,s.paid,s.bayar,s.ketauan,s.on,s.round,s.dompet.saldo],['wait',3,1,null,null,null,null,null,0,null,3,C.saldo-1]);
+  assert.deepEqual([s.phase,s.patience,s.bus,s.seat,s.desak,s.turun,s.paid,s.bayar,s.ketauan,s.on,s.round,s.dompet.saldo,s.di,s.maju],['wait',3,1,null,null,null,null,null,0,null,3,C.saldo-1,0,0]);
 });
 
 /* ---------- tahan banting ---------- */
@@ -324,7 +434,7 @@ test('pindah app: game diam, bukan loncat',()=>{
 test('2000 ronde dimainin ngasal, semuanya nyampe struk',()=>{
   for(let seed=0;seed<2000;seed++){
     const r=seeded(seed),s=G.newGame(1+seed%3,r,{saldo:seed%3,alat:[['kartu'],['kartu','hp','qr'],['qr','hp']][seed>>2&1?1:seed%2*2]}),pilih=[()=>G.press(s),()=>G.press(s),()=>G.aim(s,0),()=>G.aim(s,Math.min(1,s.wave.length-1)),()=>G.aim(s,null),
-      ()=>G.holdStart(s),()=>G.holdEnd(s),()=>G.slip(s),()=>G.topUp(s),()=>G.pilih(s,['kartu','hp','qr'][r()*3|0]),()=>G.choose(s,{seat:['give','sleep'],desak:['mundur','diem'],turun:['jalan','muter']}[s.phase]?.[r()*2|0])];
+      ()=>G.holdStart(s),()=>G.holdEnd(s),()=>G.slip(s),()=>G.topUp(s),()=>G.ngebut(s),()=>G.pilih(s,['kartu','hp','qr'][r()*3|0]),()=>G.choose(s,{seat:['give','sleep'],desak:['mundur','diem'],turun:['jalan','muter']}[s.phase]?.[r()*2|0])];
     for(let i=0;s.phase!=='result';i++){
       assert.ok(i<60000,`seed ${seed} mentok di ${s.phase}`);
       if(r()<.12)pilih[r()*pilih.length|0]();G.tick(s,20);
@@ -336,7 +446,7 @@ test('2000 ronde dimainin ngasal, semuanya nyampe struk',()=>{
 test('semua akhir cerita beneran bisa kejadian: keputusannya acak, jarinya waras',()=>{
   const akhir={};
   for(let seed=0;seed<1500;seed++){
-    const r=seeded(seed),s=G.newGame(2,r,{saldo:seed%3,alat:['kartu','hp','qr']});G.go(s,'wait');let niat=r()<.4,ngasal=r()<.15;if(seed%6===0)s.patience=1;
+    const r=seeded(seed),s=G.newGame(2,r,{saldo:seed%3,alat:['kartu','hp','qr']});G.go(s,'wait');let niat=r()<.4,ngasal=r()<.15;const cuek=r()<.3;if(seed%6===0)s.patience=1;
     for(let i=0;s.phase!=='result';i++){
       assert.ok(i<60000,`seed ${seed} mentok di ${s.phase}`);
       if(s.phase==='wait'&&s.t>2000&&s.pick===null&&r()<.02)G.aim(s,r()*s.wave.length|0);
@@ -346,14 +456,15 @@ test('semua akhir cerita beneran bisa kejadian: keputusannya acak, jarinya waras
         else if(s.kosong&&s.alat==='kartu')r()<.5?G.topUp(s):G.pilih(s,'hp');
         else if(ngasal||s.alat==='kartu'||s.alat==='hp'&&bagus(s.polaT)&&!bagus(s.polaT-30)||s.alat==='qr'&&!G.silau(s.polaT)&&G.silau(s.polaT-30))G.holdStart(s);
         if(r()<.004)G.pilih(s,['kartu','hp','qr'][r()*3|0]);
-      }else if(['seat','desak','turun'].includes(s.phase)&&s.t>1600)G.choose(s,{seat:['give','sleep'],desak:['mundur','diem'],turun:['jalan','muter']}[s.phase][r()*2|0]);
+      }else if(s.phase==='tapout'&&!s.holding)G.holdStart(s);
+      else if(['seat','desak','turun'].includes(s.phase)&&s.t>1600&&!(cuek&&s.phase==='seat'))G.choose(s,{seat:['give','sleep'],desak:['mundur','diem'],turun:['jalan','muter']}[s.phase][r()*2|0]);
       G.tick(s,20);
     }
     const{title}=G.ending(s);akhir[title]=(akhir[title]||0)+1;
   }
-  assert.equal(Object.keys(akhir).length,14,JSON.stringify(akhir));
+  assert.equal(Object.keys(akhir).length,16,JSON.stringify(akhir));
   // berdiri harus lebih sering daripada duduk di 6D
-  const berdiri=akhir['Ikan Sarden']+akhir['Tiang Bus'],duduk=akhir['Pahlawan 6D']+akhir['Aktor Terbaik'];assert.ok(berdiri>duduk*1.4,`${berdiri} vs ${duduk}`);
+  const berdiri=akhir['Ikan Sarden']+akhir['Tiang Bus'],duduk=akhir['Pahlawan 6D']+akhir['Aktor Terbaik']+akhir['Patung Pancoran'];assert.ok(berdiri>duduk*1.4,`${berdiri} vs ${duduk}`);
 });
 
 /* ---------- isi kantong ---------- */
